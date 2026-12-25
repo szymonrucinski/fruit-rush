@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fruit Rush: Island Grand Prix</title>
+<link rel="stylesheet" href="src/ui.css?v=crew8">
+<style>
+  html, body { margin: 0; height: 100%; background: #0b5f8a; overflow: hidden; }
+  #game { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; }
+  #ui { position: fixed; inset: 0; }
+  #loading { position: fixed; inset: 0; display: grid; place-items: center; color: #fff; font: italic 900 6vmin Impact, "Arial Black", sans-serif; text-shadow: 0 .4vmin 0 #d9364f; background: linear-gradient(#1aa5d8, #6fe3d3 60%, #fff3c9); z-index: 99; }
+</style>
+<script type="importmap">{ "imports": { "three": "./vendor/three.module.js" } }</script>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="ui"></div>
+<div id="loading">GROWING THE ISLANDS...</div>
+<script type="module" src="src/main.js?v=crew8"></script>
+</body>
+</html>

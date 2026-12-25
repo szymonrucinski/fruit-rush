@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fruit Rush - UI preview</title>
+<link rel="stylesheet" href="../src/ui.css">
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #111; }
+  /* the "game": a stage holding a fake 3D view with the UI overlay on top */
+  #stage { position: fixed; left: 0; top: 0; width: 100vw; height: 100vh; transform-origin: 0 0; overflow: hidden; }
+  #fake {
+    position: absolute; inset: 0;
+    background:
+      radial-gradient(circle at 72% 30%, #fff8c9 0 5%, rgba(255, 240, 150, .7) 6%, transparent 22%),
+      linear-gradient(180deg, #2fb4ff 0%, #9fe6ff 40%, #ffe9a6 52%, #18c7b5 53%, #0e86b8 70%, #f6dc8a 71%, #e7b95e 100%);
+  }
+  #fake::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 29%; background: repeating-linear-gradient(100deg, rgba(120, 80, 30, .18) 0 40px, transparent 0 80px); }
+  #overlay { position: absolute; inset: 0; }
+  #bar { position: fixed; left: 4px; bottom: 4px; z-index: 99; display: flex; flex-wrap: wrap; gap: 3px; max-width: 62vw; padding: 4px; background: rgba(0, 0, 0, .6); border-radius: 6px; font: 11px/1.2 system-ui, sans-serif; color: #fff; opacity: .35; transition: opacity .15s; }
+  #bar:hover { opacity: 1; }
+  #bar.hidden { display: none; }
+  #bar button { font: inherit; padding: 2px 6px; border: 0; border-radius: 4px; background: #ffe14a; color: #1b0a33; cursor: pointer; }
+  #bar button.alt { background: #19d3c5; }
+  #bar button.sz { background: #ddd; }
+  #log { flex-basis: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: .85; }
+</style>
+</head>
+<body>
+<div id="stage"><div id="fake"></div><div id="overlay"></div></div>
+<div id="bar"></div>
+<script type="module">
+import { createUI } from '../src/ui.js';
+
+const stage = document.getElementById('stage');
+const bar = document.getElementById('bar');
+const ui = createUI(document.getElementById('overlay'));
+window.ui = ui;
+
+const logEl = document.createElement('div');
+logEl.id = 'log';
+const log = (...a) => { logEl.textContent = a.map((x) => (typeof x === 'string' ? x : JSON.stringify(x))).join(' '); };
+let sounds = 0;
+ui.onSound = (name) => { sounds++; window.lastSound = name; };
+ui.onPreview = (p) => { window.lastPreview = p; log('onPreview', p); };
+
+// ---- fake data ---------------------------------------------------------------
+const characters = [
+  { id: 'kai', name: 'Kai', tagline: 'Born on a board. Brakes are for tourists.', shirtColor: '#ff5a3d', accentColor: '#ffe14a' },
+  { id: 'momo', name: 'Momo', tagline: 'Peach farmer by day, drift queen by night.', shirtColor: '#ff7fb0', accentColor: '#fff1a8' },
+  { id: 'bruce', name: 'Bruce', tagline: "She'll be right, mate. Probably.", shirtColor: '#19b5d3', accentColor: '#a6f03a' },
+  { id: 'leilani', name: 'Leilani', tagline: 'Hula champion with a very heavy right foot.', shirtColor: '#a04bff', accentColor: '#ff9ad0' },
+  { id: 'taro', name: 'Taro', tagline: 'Arcade legend. Never lost a credit.', shirtColor: '#2fc24a', accentColor: '#ffe14a' },
+  { id: 'sheila', name: 'Sheila', tagline: 'Wrestles crocs for fun. Karts are easy.', shirtColor: '#ff8a1f', accentColor: '#19d3c5' },
+  { id: 'duke', name: 'Big Duke', tagline: 'Slow to start. Impossible to stop.', shirtColor: '#3d6bff', accentColor: '#ffb36b' },
+  { id: 'yuzu', name: 'Yuzu', tagline: 'Tiny, sour and extremely fast.', shirtColor: '#e8e23a', accentColor: '#ff3d7f' },
+];
+const vehicles = [
+  { id: 'pine', name: 'Pineapple Express', stats: { speed: 4, accel: 3, handling: 2, weight: 4 }, colors: ['#ffd23f', '#3ddc59'] },
+  { id: 'melon', name: 'Melon Mauler', stats: { speed: 3, accel: 2, handling: 2, weight: 5 }, colors: ['#3ddc59', '#ff3d5a'] },
+  { id: 'banana', name: 'Banana Blade', stats: { speed: 5, accel: 3, handling: 3, weight: 1 }, colors: ['#ffe14a', '#8a5a1f'] },
+  { id: 'coco', name: 'Coco Loco', stats: { speed: 2, accel: 5, handling: 4, weight: 3 }, colors: ['#8a5a2f', '#fff1d6'] },
+  { id: 'mango', name: 'Mango Tango', stats: { speed: 3, accel: 4, handling: 5, weight: 2 }, colors: ['#ff8a1f', '#ff3d7f'] },
+  { id: 'kiwi', name: 'Kiwi Kruiser', stats: { speed: 3, accel: 3, handling: 3, weight: 3 }, colors: ['#8fbf2f', '#5a3a1a'] },
+  { id: 'dragon', name: 'Dragonfruit GT', stats: { speed: 5, accel: 2, handling: 4, weight: 2 }, colors: ['#ff3d9a', '#a6f03a'] },
+  { id: 'papaya', name: 'Papaya Pounder', stats: { speed: 2, accel: 4, handling: 3, weight: 5 }, colors: ['#ff9a4a', '#2a1a1a'] },
+];
+const racers = characters.map((c, i) => ({ name: c.name, color: c.shirtColor, isPlayer: i === 0, wrecked: false }));
+
+// figure-8 track + two island blobs
+const outline = [];
+for (let i = 0; i < 64; i++) { const a = (i / 64) * Math.PI * 2; outline.push([Math.sin(a) * 100, Math.sin(a * 2) * 55]); }
+const blob = (cx, cz, r) => Array.from({ length: 14 }, (_, i) => { const a = (i / 14) * Math.PI * 2; const rr = r * (0.85 + 0.2 * Math.sin(i * 2.3)); return [cx + Math.cos(a) * rr, cz + Math.sin(a) * rr * 0.9]; });
+const islands = [blob(-58, 0, 62), blob(58, 0, 62)];
+
+// ---- HUD demo loop ---------------------------------------------------------------
+let hudOn = false, pin = 'auto', t0 = performance.now(), order = racers.slice(), lastRank = 0, lastDots = 0, lastLap = 0;
+function frame(now) {
+  requestAnimationFrame(frame);
+  if (!hudOn) return;
+  const t = (now - t0) / 1000;
+  const cyc = t % 24;
+  let phase = pin;
+  if (pin === 'auto') phase = cyc < 8 ? 'drive' : cyc < 12 ? 'eject' : cyc < 20 ? 'onfoot' : cyc < 22 ? 'wrecked' : 'drive';
+  const need = 20;
+  const points = phase === 'drive' ? Math.min(need, Math.floor((pin === 'auto' ? cyc : t % 8) * 2.6)) : phase === 'eject' ? need : 0;
+  const footMax = 8, footT = pin === 'auto' ? Math.max(0, 20 - cyc) : footMax - (t % footMax);
+  const lap = 1 + (Math.floor(t / 12) % 3);
+  if (lap !== lastLap) { if (lastLap) ui.toast(lap === 3 ? 'FINAL LAP!' : 'LAP ' + lap, { color: lap === 3 ? '#ff3d7f' : undefined }); lastLap = lap; }
+  ui.hud.update({
+    position: 1 + (Math.floor(t / 3) % 8), total: 8,
+    lap, laps: 3,
+    time: t + 55,
+    bestLap: t > 6 ? 41.27 : null,
+    speed: phase === 'onfoot' || phase === 'wrecked' ? 0 : 75 + Math.sin(t * 0.9) * 70,
+    points, pointsNeeded: need,
+    ejectReady: phase === 'eject',
+    mode: phase === 'onfoot' ? 'onfoot' : phase === 'wrecked' ? 'wrecked' : 'drive',
+    onFootTime: footT, onFootMax: footMax,
+    targetName: phase === 'onfoot' && footT < 6 ? 'Momo' : null,
+    targetHealth: phase === 'onfoot' && footT < 6 ? Math.max(0, Math.floor(footT * 2) / 12) : null,
+    wrongWay: pin === 'wrong' || (pin === 'auto' && cyc > 4 && cyc < 6.5),
+    boost: Math.max(0, Math.sin(t * 0.8)),
+  });
+  if (now - lastRank > 250) {
+    lastRank = now;
+    if (Math.random() < 0.18) { const i = Math.floor(Math.random() * 7); [order[i], order[i + 1]] = [order[i + 1], order[i]]; }
+    order.forEach((r) => { r.wrecked = r.name === 'Momo' && phase === 'onfoot' && footT < 1; });
+    ui.hud.setRanking(order);
+  }
+  if (now - lastDots > 50) {
+    lastDots = now;
+    ui.hud.setMinimapDots(racers.map((r, i) => { const a = t * 0.5 + i * 0.5; return { x: Math.sin(a) * 100, z: Math.sin(a * 2) * 55, color: r.color, isPlayer: r.isPlayer }; }));
+  }
+}
+requestAnimationFrame(frame);
+
+function startHud(mode = 'auto') {
+  ui.hideAll();
+  pin = mode; t0 = performance.now(); lastLap = 0; hudOn = true;
+  ui.showHUD(true);
+  ui.hud.setMinimap({ outline, islands });
+}
+function stopHud() { hudOn = false; }
+
+const results = () => characters.map((c, i) => ({ place: i + 1, name: c.name, color: c.shirtColor, time: i < 6 ? 163.4 + i * 3.87 : null, isPlayer: i === 1, smashed: [0, 2, 0, 1, 0, 0, 3, 0][i] }));
+
+const actions = {
+  title: () => { stopHud(); ui.hideAll(); ui.showTitle({ onStart: () => { log('onStart'); actions.select(); } }); },
+  select: () => { stopHud(); ui.hideAll(); ui.showSelect({ characters, vehicles, onConfirm: (c) => { log('onConfirm', c); actions.countdown(); }, onBack: () => { log('onBack'); actions.title(); } }); },
+  countdown: () => { startHud(); [3, 2, 1, 0].forEach((n, i) => setTimeout(() => ui.showCountdown(n), i * 1000)); },
+  count3: () => ui.showCountdown(3),
+  go: () => ui.showCountdown(0),
+  hud: () => startHud('auto'),
+  'hud-drive': () => startHud('drive'),
+  'hud-eject': () => startHud('eject'),
+  'hud-onfoot': () => startHud('onfoot'),
+  'hud-wrecked': () => startHud('wrecked'),
+  'hud-wrong': () => startHud('wrong'),
+  toast: () => { ui.toast('LAP 2'); ui.toast('KART SMASHED!', { color: '#ff3d7f' }); ui.toast('+10', { color: '#a6f03a', duration: 1 }); ui.toast('FINAL LAP!', { color: '#19d3c5' }); ui.toast('+25', { duration: 0.8 }); },
+  flash: () => ui.flash('#fff', 0.4),
+  'flash-red': () => ui.flash('#ff3d2e', 0.6),
+  pause: () => ui.showPause({ onResume: () => log('onResume'), onRestart: () => { log('onRestart'); actions.countdown(); }, onQuit: () => { log('onQuit'); actions.title(); } }),
+  results: () => { stopHud(); ui.hideAll(); ui.showResults({ results: results(), onRestart: () => { log('onRestart'); actions.countdown(); }, onMenu: () => { log('onMenu'); actions.title(); } }); },
+  'hide all': () => { stopHud(); ui.hideAll(); },
+};
+window.actions = actions;
+
+// stage sizes: the overlay scales with its container, so a scaled stage shows exactly what that window size would
+const sizes = { fit: null, '800x450': [800, 450], '1280x720': [1280, 720], '2560x1440': [2560, 1440], '1024x768': [1024, 768] };
+function setSize(name) {
+  const s = sizes[name];
+  if (!s) { stage.style.cssText = ''; return; }
+  const k = Math.min(innerWidth / s[0], innerHeight / s[1]);
+  stage.style.cssText = `width:${s[0]}px;height:${s[1]}px;transform:scale(${k})`;
+}
+window.setSize = setSize;
+
+const addBtn = (label, fn, cls) => {
+  const b = document.createElement('button');
+  b.textContent = label;
+  if (cls) b.className = cls;
+  b.tabIndex = -1;
+  b.addEventListener('mousedown', (e) => e.preventDefault()); // keep keyboard focus off the debug bar
+  b.addEventListener('click', () => { b.blur(); fn(); });
+  bar.append(b);
+};
+for (const k of Object.keys(actions)) addBtn(k, actions[k], k.startsWith('hud-') || k === 'count3' || k === 'go' ? 'alt' : '');
+for (const k of Object.keys(sizes)) addBtn(k, () => setSize(k), 'sz');
+bar.append(logEl);
+addEventListener('keydown', (e) => { if (e.code === 'Backquote') bar.classList.toggle('hidden'); });
+
+// #title, #hud-onfoot@800x450, ... opens a state directly
+const [act, size] = decodeURIComponent(location.hash.slice(1)).split('@');
+if (size) setSize(size);
+(actions[act] || actions.title)();
+log('` toggles this bar. Keys: arrows/WASD, Enter/Space, Esc.');
+</script>
+</body>
+</html>

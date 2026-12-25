@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Fruit Rush - characters preview</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #6ec6ff; font-family: system-ui, sans-serif; }
+  canvas { display: block; }
+  #hud { position: fixed; left: 12px; top: 10px; color: #fff; text-shadow: 0 2px 0 #0008; font-weight: 800; font-size: 22px; }
+  #hud small { display: block; font-size: 12px; font-weight: 600; opacity: 0.9; }
+  .label { position: fixed; transform: translate(-50%, 0); color: #fff; font-weight: 800; font-size: 15px;
+           text-shadow: 0 2px 0 #000a; pointer-events: none; white-space: nowrap; text-align: center; }
+</style>
+<script type="importmap">{"imports":{"three":"../vendor/three.module.js"}}</script>
+</head>
+<body>
+<div id="hud"><span id="pose">idle</span><small>keys 1-9, 0: pose | A/D: steer (drive) | space: pause orbit</small></div>
+<script type="module">
+import * as THREE from 'three';
+import { CHARACTERS, POSES, createCharacter, poseCharacter } from '../src/assets/characters.js';
+
+// Optional query params for inspection: ?pose=run&angle=30&t=1.2&focus=kai&dist=4&ty=1.4&cy=1.5&steer=0.5&exposure=1&selfshadow=1
+const qs = new URLSearchParams(location.search);
+const fixedAngle = qs.has('angle') ? (parseFloat(qs.get('angle')) * Math.PI) / 180 : null;
+const fixedT = qs.has('t') ? parseFloat(qs.get('t')) : null;
+const focus = qs.get('focus');
+
+// Same rendering contract as the game: sRGB output, ACES filmic tone mapping,
+// HemisphereLight + one DirectionalLight sun with soft shadow maps, sky env map.
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = parseFloat(qs.get('exposure')) || 1.0;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#6ec6ff');
+
+// procedural sky environment (gradient dome) for soft reflections
+{
+  const sky = new THREE.Scene();
+  const g = new THREE.SphereGeometry(50, 32, 16);
+  const P = g.attributes.position, col = new Float32Array(P.count * 3);
+  const top = new THREE.Color('#3f8fe6'), hor = new THREE.Color('#d8efff'), gnd = new THREE.Color('#ecd7a4'), c = new THREE.Color();
+  for (let i = 0; i < P.count; i++) {
+    const y = P.getY(i) / 50;
+    if (y >= 0) c.copy(hor).lerp(top, Math.pow(y, 0.6)); else c.copy(hor).lerp(gnd, Math.min(1, -y * 6));
+    col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b;
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  sky.add(new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide })));
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  scene.environment = pmrem.fromScene(sky, 0.03).texture;
+  scene.environmentIntensity = 0.55;
+  pmrem.dispose();
+}
+
+scene.add(new THREE.HemisphereLight(0xcfefff, 0xf6e2b8, 1.15));
+const sun = new THREE.DirectionalLight(0xfff0d0, 2.9);
+sun.position.set(4, 9, 6);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -7, right: 7, top: 5, bottom: -3, near: 1, far: 30 });
+sun.shadow.bias = -0.0004;
+sun.shadow.normalBias = 0.02;
+sun.shadow.radius = 4;
+scene.add(sun);
+
+const ground = new THREE.Mesh(new THREE.CircleGeometry(9, 48), new THREE.MeshStandardMaterial({ color: '#f1d9a0', roughness: 0.95 }));
+ground.rotation.x = -Math.PI / 2;
+ground.receiveShadow = true;
+scene.add(ground);
+
+const lineup = qs.has('lineup');
+if (lineup) {
+  document.querySelector('#hud').hidden=true;
+  scene.environmentIntensity=.52;
+  sun.position.set(-5,7,4);
+  const beach=document.createElement('canvas');
+  beach.width=2048; beach.height=1024;
+  const ctx=beach.getContext('2d'), g=ctx.createLinearGradient(0,0,0,1024);
+  for (const [y,c] of [[0,'#4da3ed'],[.48,'#d5f4ff'],[.481,'#287fa9'],[.54,'#32bac4'],[.57,'#b7f0df'],[.58,'#fff8da'],[1,'#edc58d']]) g.addColorStop(y,c);
+  ctx.fillStyle=g;ctx.fillRect(0,0,2048,1024);
+  let n=39; const rand=()=> (n=n*16807%2147483647)/2147483647;
+  for(let i=0;i<3200;i++){
+    const y=495+rand()*97;
+    ctx.fillStyle='rgba(255,255,255,'+rand()*.32+')';
+    ctx.fillRect(rand()*2048,y,rand()*52,rand()*2);
+  }
+  for(let i=0;i<9500;i++){
+    ctx.fillStyle='rgba(134,86,38,.09)';
+    ctx.fillRect(rand()*2048,596+rand()*428,rand()*5,rand()*2);
+  }
+  scene.background=new THREE.CanvasTexture(beach);
+  scene.background.colorSpace=THREE.SRGBColorSpace;
+  ground.material=new THREE.ShadowMaterial({opacity:.24});
+  for(const x of [-4,-2.875,-1.725,-.575,.575,1.725,2.875,4]){
+    const shadow=new THREE.Mesh(new THREE.CircleGeometry(1,32),new THREE.MeshBasicMaterial({color:0x613a1b,transparent:true,opacity:.16}));
+    shadow.scale.set(.29,.24,1); shadow.rotation.x=-Math.PI/2;shadow.position.set(x,.003,0);scene.add(shadow);
+  }
+}
+const camera = new THREE.PerspectiveCamera(38, innerWidth / innerHeight, 0.1, 100);
+
+const SPACING = 1.15;
+const LIFT = { drive: 0.35, eject: 0.6, fly: 0.7, tumble: 0.5 };
+const tBuild = performance.now();
+const chars = CHARACTERS.map((def, i) => {
+  const c = createCharacter(def.id);
+  if (qs.get('selfshadow') === '1') c.traverse((o) => { if (o.isMesh) o.receiveShadow = true; });
+  c.position.x = (i - (CHARACTERS.length - 1) / 2) * SPACING;
+  scene.add(c);
+  const label = document.createElement('div');
+  label.className = 'label';
+  label.textContent = def.name;
+  document.body.appendChild(label);
+  return { c, label, def };
+});
+
+const buildMs = performance.now() - tBuild;
+window.__stats = { buildMs, tris: chars.map((x) => x.def.id + ':' + x.c.userData.triangles) };
+document.querySelector('#hud small').textContent += ' | built 8 in ' + buildMs.toFixed(0) + ' ms, ' +
+  chars.map((x) => (x.c.userData.triangles / 1000).toFixed(1) + 'k').join(' ') + ' tris';
+
+let pose = POSES.includes(qs.get('pose')) ? qs.get('pose') : 'idle';
+let steer = 0, steerTarget = 0, orbit = true;
+const hud = document.getElementById('pose');
+const setPose = (p) => { pose = p; hud.textContent = p; };
+setPose(pose);
+addEventListener('keydown', (e) => {
+  if (e.key >= '0' && e.key <= '9') setPose(POSES[(parseInt(e.key, 10) + 9) % 10]);
+  if (e.key === 'a') steerTarget = -1;
+  if (e.key === 'd') steerTarget = 1;
+  if (e.key === ' ') orbit = !orbit;
+});
+addEventListener('keyup', (e) => { if (e.key === 'a' || e.key === 'd') steerTarget = 0; });
+addEventListener('resize', () => {
+  renderer.setSize(innerWidth, innerHeight);
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+});
+window.__setPose = setPose;
+
+const clock = new THREE.Clock();
+const v = new THREE.Vector3();
+let angle = 0;
+function frame() {
+  const dt = Math.min(clock.getDelta(), 0.1);
+  const t = fixedT !== null ? fixedT : clock.elapsedTime;
+  if (orbit && !lineup) angle += dt * 0.25;
+  steer += (steerTarget - steer) * Math.min(1, dt * 8);
+  const a = fixedAngle !== null ? fixedAngle : Math.sin(angle) * 1.2;
+
+  const target = new THREE.Vector3(0, 0.95, 0);
+  let dist = parseFloat(qs.get('dist')) || 8.5;
+  const f = chars.find((x) => x.def.id === focus);
+  if (f) { target.x = f.c.position.x; if (!qs.has('dist')) dist = 3.6; }
+  if (qs.has('ty')) target.y = parseFloat(qs.get('ty'));
+  if(lineup){
+    dist=32;
+    camera.fov=2*Math.atan(Math.max(2.72,9.6/camera.aspect)/64)*180/Math.PI;
+    camera.updateProjectionMatrix();
+  }
+  camera.position.set(target.x + Math.sin(a) * dist, qs.has('cy') ? parseFloat(qs.get('cy')) : 1.5, Math.cos(a) * dist);
+  camera.lookAt(target);
+
+  for (const { c, label } of chars) {
+    if(lineup) c.rotation.y=-c.position.x/32;
+    c.position.y = LIFT[pose] || 0;
+    poseCharacter(c, pose, t, { steer: qs.has('steer') ? parseFloat(qs.get('steer')) : steer, speed: 1 });
+    v.set(c.position.x, -0.12, 0).project(camera);
+    label.style.left = ((v.x * 0.5 + 0.5) * innerWidth).toFixed(1) + 'px';
+    label.style.top = ((-v.y * 0.5 + 0.5) * innerHeight).toFixed(1) + 'px';
+    label.style.display = v.z < 1 ? '' : 'none';
+  }
+  renderer.render(scene, camera);
+  if (!qs.has('still')) requestAnimationFrame(frame);
+}
+// A single frame for art review, without running the game or an animation loop.
+if (qs.has('still')) {
+  frame(); document.body.dataset.ready='true';
+  addEventListener('resize',frame);
+} else frame();
+</script>
+</body>
+</html>

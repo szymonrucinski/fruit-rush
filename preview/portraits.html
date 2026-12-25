@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fruit Rush | Live drivers</title>
+<link rel="stylesheet" href="../src/ui.css">
+<style>body{margin:0;background:#201b47}main,canvas{position:fixed;inset:0;width:100vw;height:100vh}</style>
+<script type="importmap">{"imports":{"three":"../vendor/three.module.js"}}</script>
+<canvas></canvas><main></main>
+<script type="module">
+import * as THREE from 'three';
+import { CHARACTERS } from '../src/assets/characters.js';
+import { createCastStage } from '../src/portraits.js';
+import { createUI } from '../src/ui.js';
+const renderer=new THREE.WebGLRenderer({canvas:document.querySelector('canvas'),antialias:false});
+const size=()=>renderer.setSize(innerWidth,innerHeight,false);
+size();
+addEventListener('resize',size);
+renderer.toneMapping=THREE.ACESFilmicToneMapping;
+const stage=createCastStage(renderer);
+const ui=createUI(document.querySelector('main'));
+const characters=CHARACTERS.map(c=>({...c,liveDriver:true}));
+const show=()=>ui.showSelect({characters,vehicles:[{id:'test',name:'Preview'}],onBack:show,onConfirm:show});
+show();
+function frame(now) {
+  stage.draw(now,ui);
+  if(!ui.pickingDriver) renderer.clear();
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</html>

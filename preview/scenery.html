@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Fruit Rush - scenery preview</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #2f9fea; font: 12px/1.4 monospace; }
+  canvas { display: block; }
+  #hud { position: fixed; left: 8px; top: 8px; color: #fff; background: rgba(0, 30, 60, .55); padding: 6px 9px; border-radius: 4px; white-space: pre; }
+  #err { position: fixed; left: 8px; bottom: 8px; color: #fff; background: #c00; padding: 4px 8px; display: none; white-space: pre-wrap; max-width: 90vw; }
+</style>
+<script type="importmap">{"imports":{"three":"../vendor/three.module.js"}}</script>
+</head>
+<body>
+<div id="hud">scenery preview</div>
+<div id="err"></div>
+<script>
+  window.__errors = [];
+  const showErr = (m) => { window.__errors.push(String(m)); const e = document.getElementById('err'); e.style.display = 'block'; e.textContent = window.__errors.join('\n'); };
+  window.addEventListener('error', (e) => showErr(e.message + ' @ ' + (e.filename || '').split('/').pop() + ':' + e.lineno));
+  window.addEventListener('unhandledrejection', (e) => showErr('rejection: ' + (e.reason && e.reason.stack || e.reason)));
+</script>
+<script type="module">
+import * as THREE from 'three';
+import * as S from '../src/assets/scenery.js';
+
+// rendering contract of the game: sRGB output, ACES filmic tone mapping, soft shadow maps,
+// hemisphere + one directional sun, scene.environment taken from the sky
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.0;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.fog = new THREE.Fog(0xc4f2ee, 250, 1300);
+const camera = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 0.3, 4000);
+
+const sky = S.createSky();
+scene.add(sky);
+{ // image based lighting from the sky dome
+  const pm = new THREE.PMREMGenerator(renderer), envScene = new THREE.Scene();
+  envScene.add(sky);
+  scene.environment = pm.fromScene(envScene, 0, 1, 4000).texture;
+  scene.environmentIntensity = 0.55;
+  pm.dispose();
+}
+scene.add(sky);
+scene.add(new THREE.HemisphereLight(0xdff4ff, 0xe8d8b0, 0.9));
+const sun = new THREE.DirectionalLight(0xfff1d8, 3.0);
+sun.castShadow = true;
+sun.shadow.mapSize.set(4096, 4096);
+sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.04;
+{ const c = sun.shadow.camera; c.left = c.bottom = -48; c.right = c.top = 48; c.near = 1; c.far = 400; c.updateProjectionMatrix(); }
+scene.add(sun, sun.target);
+const shadowFocus = new THREE.Vector3();
+
+const sand = S.sandTexture().clone();
+sand.repeat.set(250, 250); sand.needsUpdate = true;
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(1000, 1000), new THREE.MeshStandardMaterial({ map: sand, roughness: 0.95 }));
+ground.rotation.x = -Math.PI / 2;
+ground.receiveShadow = true;
+scene.add(ground);
+
+function label(text, x, y, z, scale = 1) {
+  const c = document.createElement('canvas');
+  c.width = 256; c.height = 40;
+  const g = c.getContext('2d');
+  g.fillStyle = 'rgba(0,40,80,.75)'; g.fillRect(0, 0, 256, 40);
+  g.fillStyle = '#fff'; g.font = 'bold 20px monospace'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(text, 128, 21);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, fog: false }));
+  s.scale.set(4.8 * scale, 0.75 * scale, 1);
+  s.position.set(x, y, z);
+  scene.add(s);
+}
+const anim = { crowns: [], flames: [], gulls: [], pickups: [], lava: [] };
+function place(o, x, z, y = 0) { o.position.x += x; o.position.y += y; o.position.z += z; scene.add(o); return o; }
+function rowOf(name, z, make, seeds, spacing, y = 0) {
+  const x0 = -((seeds.length - 1) * spacing) / 2;
+  seeds.forEach((seed, i) => {
+    const o = place(make(seed), x0 + i * spacing, z, y);
+    if (o.userData.crown) anim.crowns.push(o.userData.crown);
+  });
+  label(name, x0 - spacing * 0.5 - 3.5, 1.2, z);
+}
+
+// rows, front (+Z) to back (-Z)
+let z = 30;
+rowOf('createSurfboard(seed)', z, S.createSurfboard, [0, 1, 2, 3, 4, 5], 1.6); z -= 5;
+rowOf('createRock(seed)', z, S.createRock, [0, 1, 2, 3, 4, 5, 6, 7], 3); z -= 5;
+rowOf('createBush(seed)', z, S.createBush, [0, 1, 2, 3, 4, 5, 6, 7], 3); z -= 6;
+rowOf('createUmbrella(seed)', z, S.createUmbrella, [0, 1, 2, 3, 4, 5], 5); z -= 7;
+rowOf('createTiki(seed)', z, S.createTiki, [0, 1, 2, 3, 4, 5], 3); z -= 5;
+{ // misc unseeded
+  const xs = -14;
+  const t1 = place(S.createTorch(), xs, z), t2 = place(S.createTorch(), xs + 2, z);
+  anim.flames.push(t1.userData.flame, t2.userData.flame);
+  for (let i = 0; i < 3; i++) anim.pickups.push(place(S.createPickup(), xs + 5 + i * 1.6, z, 1.0));
+  place(S.createArrowSign(-1), xs + 13, z); place(S.createArrowSign(1), xs + 17, z);
+  place(S.createBuoy(), xs + 21.5, z, 0.45);
+  for (let i = 0; i < 3; i++) { const g = place(S.createSeagull(), xs + 25 + i * 2, z, 1.5 + i * 0.5); g.rotation.y = i * 0.8; anim.gulls.push(g); }
+  label('torch / pickup / arrows / buoy / gull', xs - 7, 1.2, z, 1.4);
+  z -= 9;
+}
+rowOf('createHut(seed)', z, S.createHut, [0, 1, 2, 3, 4, 5], 8); z -= 9;
+rowOf('createHut(seed) 6..14', z, S.createHut, [6, 7, 8, 10, 11, 12, 14], 8); z -= 10;
+rowOf('createBoat(seed)', z, S.createBoat, [0, 1, 2, 3, 4, 5], 6, 0.35); z -= 10;
+rowOf('createPalm(seed)', z, S.createPalm, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9], 7); z -= 12;
+place(S.createStartGate(10), -8, z); place(S.createStartGate(6), 9, z);
+label('createStartGate(10) / (6)', -22, 1.2, z); z -= 12;
+
+// bridge: three segments end to end, raised on its pilings
+for (let i = 0; i < 3; i++) { const b = S.createBridgeSegment(8, 3.2); b.rotation.y = Math.PI / 2; place(b, -8 + i * 8, z, 5.2); }
+{ const b = S.createBridgeSegment(8, 3.2); place(b, 26, z + 4, 0.16); }
+label('createBridgeSegment(8, 3.2) x3', -22, 6.4, z); z -= 12;
+
+// ground textures, tiled 6x6 on 12 m squares
+const texNames = ['sandTexture', 'wetSandTexture', 'grassTexture', 'trackTexture', 'plankTexture', 'rockTexture'];
+texNames.forEach((n, i) => {
+  const t = S[n]().clone(); t.repeat.set(6, 6); t.needsUpdate = true;
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(12, 12), new THREE.MeshStandardMaterial({ map: t, roughness: 0.95 }));
+  m.rotation.x = -Math.PI / 2;
+  m.receiveShadow = true;
+  m.position.set(55 + (i % 3) * 14, 0.03, 10 - Math.floor(i / 3) * 14);
+  scene.add(m);
+  label(n + ' 6x6', m.position.x, 0.6, m.position.z + 6.6, 0.9);
+});
+
+// backdrop
+const volcano = place(S.createVolcano(), 0, -230);
+anim.lava.push(volcano.userData.lava);
+label('createVolcano()', 0, 52, -160, 4);
+for (let i = 0; i < 9; i++) {
+  const c = S.createCloud(i);
+  c.position.set(-320 + i * 80, 90 + (i % 3) * 25, -330 + (i % 2) * 90);
+  scene.add(c);
+}
+
+// ---- camera: fly (WASD / arrows, Q/E down/up, drag to look, shift = fast) or ?orbit=1
+const q = new URLSearchParams(location.search);
+let yaw = 0, pitch = -0.25;
+camera.position.set(0, 9, 52);
+if (q.get('cam')) {
+  const v = q.get('cam').split(',').map(Number);
+  camera.position.set(v[0], v[1], v[2]);
+  const d = new THREE.Vector3(v[3] - v[0], v[4] - v[1], v[5] - v[2]).normalize();
+  yaw = Math.atan2(-d.x, -d.z); pitch = Math.asin(d.y);
+}
+const orbit = q.get('orbit') === '1';
+const keys = {};
+addEventListener('keydown', (e) => { keys[e.code] = true; });
+addEventListener('keyup', (e) => { keys[e.code] = false; });
+let drag = false;
+renderer.domElement.addEventListener('pointerdown', () => { drag = true; });
+addEventListener('pointerup', () => { drag = false; });
+addEventListener('pointermove', (e) => { if (drag) { yaw -= e.movementX * 0.004; pitch = Math.max(-1.5, Math.min(1.5, pitch - e.movementY * 0.004)); } });
+addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); });
+
+const hud = document.getElementById('hud');
+const clock = new THREE.Clock();
+let frames = 0, acc = 0, fps = 0;
+function frame() {
+  const dt = Math.min(0.1, clock.getDelta()), t = clock.elapsedTime;
+  if (orbit) {
+    camera.position.set(Math.sin(t * 0.08) * 60, 16, -10 + Math.cos(t * 0.08) * 60);
+    camera.lookAt(0, 3, -15);
+  } else {
+    const sp = (keys.ShiftLeft || keys.ShiftRight ? 40 : 12) * dt;
+    const f = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0);
+    const r = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0);
+    const u = (keys.KeyE ? 1 : 0) - (keys.KeyQ ? 1 : 0);
+    camera.rotation.set(pitch, yaw, 0, 'YXZ');
+    camera.translateZ(-f * sp); camera.translateX(r * sp); camera.position.y += u * sp;
+  }
+  sky.position.copy(camera.position);
+  // keep the shadow frustum around the patch of ground the camera looks at
+  camera.getWorldDirection(shadowFocus);
+  const reach = shadowFocus.y < -0.05 ? Math.min(60, camera.position.y / -shadowFocus.y) : 40;
+  shadowFocus.multiplyScalar(reach).add(camera.position); shadowFocus.y = 0;
+  sun.target.position.copy(shadowFocus);
+  sun.position.copy(sky.userData.sunDirection).multiplyScalar(180).add(shadowFocus);
+  anim.crowns.forEach((c, i) => { c.rotation.z = Math.sin(t * 1.3 + i) * 0.05; c.rotation.x = Math.cos(t * 0.9 + i * 2) * 0.04; });
+  anim.flames.forEach((f, i) => { const s = 1 + Math.sin(t * 17 + i * 3) * 0.14 + Math.sin(t * 31 + i) * 0.08; f.scale.set(1 + (1 - s) * 0.4, s, 1 + (1 - s) * 0.4); });
+  anim.pickups.forEach((p, i) => { p.rotation.y = t * 2.5 + i; p.position.y = 1.0 + Math.sin(t * 3 + i) * 0.15; });
+  anim.gulls.forEach((g, i) => { const a = Math.sin(t * 7 + i) * 0.6; g.userData.wingL.rotation.z = a; g.userData.wingR.rotation.z = -a; });
+  renderer.render(scene, camera);
+  frames++; acc += dt;
+  if (acc > 0.5) { fps = frames / acc; frames = 0; acc = 0; }
+  const p = camera.position;
+  hud.textContent = `Fruit Rush scenery | WASD/arrows fly, Q/E down/up, drag look, shift fast | ?orbit=1\n` +
+    `fps ${fps.toFixed(0)}  calls ${renderer.info.render.calls}  tris ${renderer.info.render.triangles}  cam ${p.x.toFixed(0)},${p.y.toFixed(0)},${p.z.toFixed(0)}`;
+  window.__ready = true;
+  requestAnimationFrame(frame);
+}
+frame();
+</script>
+</body>
+</html>

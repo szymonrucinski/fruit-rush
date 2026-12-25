@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Fruit Rush - audio preview</title>
+<style>
+  body { font: 15px/1.4 system-ui, sans-serif; background: #0b3d5c; color: #fff8e1; margin: 0; padding: 20px; }
+  h1 { margin: 0 0 4px; color: #ffd23f; } h2 { margin: 22px 0 8px; font-size: 16px; color: #7fe3d0; }
+  button { font: inherit; margin: 3px; padding: 8px 14px; border: 0; border-radius: 8px; background: #ff7b54; color: #fff; cursor: pointer; }
+  button:hover { background: #ff9a76; } button.on { background: #2ec4b6; }
+  label { display: inline-block; margin: 4px 14px 4px 0; } input[type=range] { vertical-align: middle; width: 160px; }
+  #log { white-space: pre-wrap; font: 12px monospace; background: #062a40; padding: 10px; border-radius: 8px; min-height: 2em; margin-top: 16px; }
+  .err { color: #ff8a8a; }
+</style>
+</head>
+<body>
+<h1>Fruit Rush audio</h1>
+<div id="state">Click anything to start audio.</div>
+
+<h2>Music</h2>
+<div id="music">
+  <button data-music="menu">menu</button>
+  <button data-music="race">race</button>
+  <button data-music="results">results</button>
+  <button data-music="">stop</button>
+  <label>intensity <input id="intensity" type="range" min="0" max="1" step="0.01" value="0"></label>
+</div>
+
+<h2>Radio (recorded tracks, see CREDITS.md)</h2>
+<div id="now">Now playing: -</div>
+<div id="radio"></div>
+<button id="next">nextTrack()</button>
+<button id="seekend">seek to 6 s before the end (crossfade test; needs a server with Range support)</button>
+<div id="rstate" style="font: 12px monospace; margin-top: 6px"></div>
+
+<h2>Master</h2>
+<label>volume <input id="volume" type="range" min="0" max="1" step="0.01" value="0.8"></label>
+<button id="mute">mute</button>
+
+<h2>Engine and ambience</h2>
+<button id="engine">engine off</button>
+<label>speed <input id="speed" type="range" min="0" max="1" step="0.01" value="0.2"></label>
+<label>throttle <input id="throttle" type="range" min="0" max="1" step="0.01" value="0.5"></label>
+<label>surf <input id="surf" type="range" min="0" max="1" step="0.01" value="0"></label>
+
+<h2>Sound effects</h2>
+<label>pitch <input id="pitch" type="range" min="0.5" max="2" step="0.01" value="1"></label>
+<label>pan <input id="pan" type="range" min="-1" max="1" step="0.01" value="0"></label>
+<label>volume <input id="sfxvol" type="range" min="0" max="1" step="0.01" value="1"></label>
+<div id="sfx"></div>
+
+<div id="log"></div>
+
+<script type="module">
+import { createAudio, TRACKS } from '../src/audio.js';
+
+const $ = (id) => document.getElementById(id);
+const log = (msg, err) => {
+  const d = document.createElement('div'); if (err) d.className = 'err';
+  d.textContent = msg; $('log').prepend(d);
+};
+window.addEventListener('error', (e) => log('ERROR: ' + e.message, true));
+window.addEventListener('unhandledrejection', (e) => log('REJECTION: ' + e.reason, true));
+
+const audio = createAudio();
+window.audio = audio;
+const wake = () => { const ok = audio.resume(); $('state').textContent = ok ? 'Audio running.' : 'Audio unavailable.'; };
+document.addEventListener('pointerdown', wake, true);
+document.addEventListener('keydown', wake, true);
+
+const NAMES = ['select', 'confirm', 'countdown', 'go', 'pickup', 'boost', 'bump', 'wall', 'splash', 'respawn',
+  'drift', 'ejectReady', 'eject', 'land', 'punch', 'crack', 'explode', 'ko', 'lap', 'finalLap', 'finish', 'lose', 'overtake', 'tune'];
+for (const name of NAMES) {
+  const b = document.createElement('button'); b.textContent = name; b.dataset.sfx = name;
+  b.onclick = () => {
+    audio.resume();
+    audio.sfx(name, { pitch: +$('pitch').value, pan: +$('pan').value, volume: +$('sfxvol').value });
+    log('sfx ' + name);
+  };
+  $('sfx').append(b);
+}
+
+for (const b of document.querySelectorAll('[data-music]')) {
+  b.onclick = () => { audio.resume(); audio.music(b.dataset.music || null); log('music ' + (b.dataset.music || 'stop')); };
+}
+// radio
+for (const t of TRACKS) {
+  const b = document.createElement('button');
+  b.textContent = `${t.title} (${t.role})`; b.title = `${t.artist}, ${t.licence}, ${t.file}`; b.dataset.track = t.id;
+  b.onclick = () => { audio.resume(); audio.playTrack(t.id); log('playTrack ' + t.id); };
+  $('radio').append(b);
+}
+audio.onTrackChange = (info) => {
+  $('now').textContent = `Now playing: ${info.title} - ${info.artist} [${info.role}, ${info.licence}]`;
+  for (const b of document.querySelectorAll('[data-track]')) b.classList.toggle('on', b.dataset.track === info.id);
+  log('onTrackChange ' + JSON.stringify(info));
+};
+$('next').onclick = () => { audio.resume(); audio.nextTrack(); log('nextTrack()'); };
+$('seekend').onclick = () => {
+  const r = audio._radio(); if (!r.state || !isFinite(r.duration)) return;
+  audio._seek && audio._seek(r.duration - 6); log('seek to ' + (r.duration - 6).toFixed(1) + ' s');
+};
+setInterval(() => {
+  const r = audio._radio(), np = audio.nowPlaying();
+  $('rstate').textContent = `wanted=${r.wanted} radio=${r.state || '-'} track=${r.track || '-'} `
+    + `${r.time.toFixed(1)}/${isFinite(r.duration) ? r.duration.toFixed(1) : '?'} s procedural=${r.procedural || '-'} `
+    + `failed=[${r.failed}] nowPlaying=${np ? np.title : 'null'}`;
+}, 250);
+
+$('intensity').oninput = (e) => audio.setMusicIntensity(+e.target.value);
+$('volume').oninput = (e) => audio.setVolume(+e.target.value);
+$('mute').onclick = () => { const m = audio.toggleMute(); $('mute').textContent = m ? 'unmute' : 'mute'; $('mute').classList.toggle('on', m); };
+$('surf').oninput = (e) => { audio.resume(); audio.surf(+e.target.value); };
+
+let engineOn = false;
+$('engine').onclick = () => {
+  engineOn = !engineOn; audio.resume();
+  $('engine').textContent = engineOn ? 'engine on' : 'engine off'; $('engine').classList.toggle('on', engineOn);
+};
+(function frame() {
+  audio.engine(engineOn, +$('speed').value, +$('throttle').value);
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
